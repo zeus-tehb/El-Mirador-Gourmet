@@ -1,10 +1,13 @@
 import { Icon, Metric, PageHeading } from './AdminComun';
 
 export default function AdminReservas({ reservations, allReservations, currentFilter, setFilter, search, setSearch, date, setDate, counts, space, setSpace, expanded, setExpanded, updateReservation, exportReservations, openModal, notify, primaryButton }) {
-  const dayReservations = allReservations.filter((reservation) => reservation.fecha === date);
+  const dayReservations = allReservations.filter((reservation) => !date || reservation.fecha === date);
   const nextReservation = dayReservations
     .filter((reservation) => reservation.status !== 'Cancelada')
-    .sort((first, second) => first.time.localeCompare(second.time))[0];
+    .sort((first, second) => `${first.fecha} ${first.time}`.localeCompare(`${second.fecha} ${second.time}`))[0];
+  const reservationNote = nextReservation
+    ? `${date ? '' : `${nextReservation.fecha} · `}Mesa ${nextReservation.table} · ${nextReservation.people} personas`
+    : date ? 'Sin reservas para esta fecha' : 'Sin reservas registradas';
   const filters = [['Todas', counts.Todas], ['Confirmadas', counts.Confirmadas], ['Pendientes', counts.Pendientes], ['Canceladas', counts.Canceladas]];
 
   function changeReservation(id, changes, message) {
@@ -16,13 +19,13 @@ export default function AdminReservas({ reservations, allReservations, currentFi
   return <div className="admin-content">
     <PageHeading title="Gestión de reservas" subtitle="Revisa y administra las reservas guardadas en el sistema." action={primaryButton('Nueva reserva', openModal)} />
     <div className="admin-metrics admin-metrics--reservations">
-      <Metric label="RESERVAS DE LA FECHA" value={dayReservations.length} note={date || 'Selecciona una fecha'} />
+      <Metric label={date ? 'RESERVAS DE LA FECHA' : 'RESERVAS EN TOTAL'} value={dayReservations.length} note={date || 'Todas las fechas'} />
       <Metric label="COMENSALES" value={dayReservations.reduce((sum, item) => sum + Number(item.people), 0)} note="Según reservas registradas" />
       <Metric label="POR CONFIRMAR" value={dayReservations.filter((item) => item.status === 'Pendiente').length} note="Requieren atención" />
-      <Metric label="PRÓXIMA RESERVA" value={nextReservation?.time || '—'} note={nextReservation ? `Mesa ${nextReservation.table} · ${nextReservation.people} personas` : 'Sin reservas para esta fecha'} />
+      <Metric label="PRÓXIMA RESERVA" value={nextReservation?.time || '—'} note={reservationNote} />
     </div>
     <div className="admin-reservation-tools">
-      <label className="admin-select"><Icon name="calendar" /><input type="date" aria-label="Fecha" value={date} onChange={(event) => setDate(event.target.value)} /></label>
+      <label className="admin-select"><Icon name="calendar" /><input type="date" aria-label="Fecha (opcional)" title="Deja la fecha vacía para mostrar todas las reservas." value={date} onChange={(event) => setDate(event.target.value)} /></label>
       <label className="admin-select"><Icon name="table" /><select value={space} onChange={(event) => setSpace(event.target.value)} aria-label="Espacio"><option>Todos los espacios</option><option>Salón principal</option><option>Terraza</option><option>Zona privada</option></select></label>
       <label className="admin-search"><Icon name="search" /><input value={search} onChange={(event) => setSearch(event.target.value)} placeholder="Buscar cliente, DNI o mesa..." /></label>
       <button className="admin-button" type="button" onClick={exportReservations}><Icon name="download" /> Exportar</button>

@@ -44,7 +44,7 @@ export default function Admin({ onExit }) {
   const [dataError, setDataError] = useState('');
   const [reservationFilter, setReservationFilter] = useState('Todas');
   const [reservationSearch, setReservationSearch] = useState('');
-  const [reservationDate, setReservationDate] = useState(localDateKey(new Date()));
+  const [reservationDate, setReservationDate] = useState('');
   const [clientSearch, setClientSearch] = useState('');
   const [spaceFilter, setSpaceFilter] = useState('Todos los espacios');
   const [expanded, setExpanded] = useState('');
