@@ -10,6 +10,12 @@ import Login from './Components/Login';
 import Footer from './Components/Footer';
 import Admin from './Components/Admin';
 import CuentaCliente from './Components/CuentaCliente';
+import {
+  actualizarClienteApi,
+  cerrarSesionApi,
+  obtenerClienteApi,
+} from './Components/ApiClientes';
+import { quitarTokenApi, tieneTokenApi } from './Components/ApiBase';
 import './App.css';
 
 function App() {
@@ -22,7 +28,28 @@ function App() {
   const [administracionAbierta, setAdministracionAbierta] = useState(false);
   const [cliente, setCliente] = useState(null);
   const [seccionCuenta, setSeccionCuenta] = useState(null);
-  const [clientesRegistrados, setClientesRegistrados] = useState([]);
+
+  useEffect(() => {
+    if (!tieneTokenApi()) return undefined;
+    let activa = true;
+
+    obtenerClienteApi()
+      .then((perfil) => {
+        if (activa && perfil.esAdmin) {
+          setAdministracionAbierta(true);
+        } else if (activa) {
+          setCliente(perfil);
+        }
+      })
+      .catch((error) => {
+        console.error('No se pudo restaurar la sesión del cliente.', error);
+        quitarTokenApi();
+      });
+
+    return () => {
+      activa = false;
+    };
+  }, []);
 
   useEffect(() => {
     function sincronizarPagina() {
@@ -79,29 +106,38 @@ function App() {
   }
 
   function registrarCliente(datosCliente) {
-    const { clave, ...perfilCliente } = datosCliente;
-    setClientesRegistrados((clientes) => [...clientes, { ...perfilCliente, clave }]);
-    iniciarSesion({ tipo: 'cliente', ...perfilCliente });
+    iniciarSesion({ tipo: 'cliente', ...datosCliente });
   }
 
-  function actualizarCliente(datosCliente) {
-    setCliente(datosCliente);
-    if (datosCliente.id) {
-      setClientesRegistrados((clientes) => clientes.map((registrado) => (
-        registrado.id === datosCliente.id
-          ? { ...datosCliente, clave: registrado.clave }
-          : registrado
-      )));
-    }
+  async function actualizarCliente(datosCliente) {
+    const perfilActualizado = await actualizarClienteApi(datosCliente);
+    setCliente(perfilActualizado);
+    return perfilActualizado;
+  }
+
+  function cerrarSesion() {
+    cerrarSesionApi()
+      .catch((error) => console.error('No se pudo cerrar la sesión en Laravel.', error))
+      .finally(() => {
+        setSeccionCuenta(null);
+        setCliente(null);
+        if (paginaReserva) setAvisoRegistroAbierto(true);
+      });
+  }
+
+  function cerrarAdministracion() {
+    cerrarSesionApi()
+      .catch((error) => console.error('No se pudo cerrar la sesión de administración.', error))
+      .finally(() => {
+        setAdministracionAbierta(false);
+        setCliente(null);
+      });
   }
 
   if (administracionAbierta) {
     return (
       <Admin
-        onExit={() => {
-          setAdministracionAbierta(false);
-          setCliente(null);
-        }}
+        onExit={cerrarAdministracion}
       />
     );
   }
@@ -111,15 +147,12 @@ function App() {
       <Navegacion
         cliente={cliente}
         onLoginClick={() => abrirAcceso()}
-        onLogout={() => {
-          setCliente(null);
-          if (paginaReserva) setAvisoRegistroAbierto(true);
-        }}
+        onLogout={cerrarSesion}
         onAccountOpen={setSeccionCuenta}
       />
       <main>
         {paginaReserva ? (
-          <NuevaReserva cliente={cliente} />
+          <NuevaReserva cliente={cliente} onUpdate={actualizarCliente} />
         ) : (
           <>
             <Home />
@@ -137,10 +170,7 @@ function App() {
           initialSection={seccionCuenta}
           onUpdate={actualizarCliente}
           onClose={() => setSeccionCuenta(null)}
-          onLogout={() => {
-            setSeccionCuenta(null);
-            setCliente(null);
-          }}
+          onLogout={cerrarSesion}
         />
       )}
       {loginAbierto && (
@@ -149,7 +179,6 @@ function App() {
           onClose={cerrarAcceso}
           onSubmit={iniciarSesion}
           onRegister={registrarCliente}
-          clientesRegistrados={clientesRegistrados}
         />
       )}
       {avisoRegistroAbierto && paginaReserva && !cliente && !loginAbierto && (

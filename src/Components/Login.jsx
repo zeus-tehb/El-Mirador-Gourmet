@@ -1,15 +1,7 @@
 import { useState } from 'react';
+import { iniciarSesionApi, registrarClienteApi } from './ApiClientes';
 
-const clienteDemo = {
-  nombre: 'Andrea Fernández',
-  dni: '74839210',
-  correo: 'andrea.f@email.com',
-  telefono: '+51 962 491 696',
-  tarjetas: [],
-  preferencias: { correo: true, novedades: false },
-};
-
-export default function Login({ onClose, onSubmit, onRegister, clientesRegistrados, initialView = 'login' }) {
+export default function Login({ onClose, onSubmit, onRegister, initialView = 'login' }) {
   const [vista, setVista] = useState(initialView);
   const [usuario, setUsuario] = useState('');
   const [clave, setClave] = useState('');
@@ -20,39 +12,27 @@ export default function Login({ onClose, onSubmit, onRegister, clientesRegistrad
   const [confirmarClave, setConfirmarClave] = useState('');
   const [aceptaTerminos, setAceptaTerminos] = useState(false);
   const [error, setError] = useState('');
+  const [enviando, setEnviando] = useState(false);
 
-  function iniciarSesion(event) {
+  async function iniciarSesion(event) {
     event.preventDefault();
     const usuarioNormalizado = usuario.trim().toLocaleLowerCase();
-
-    if (usuarioNormalizado === 'admin@elmirador' && clave === '1234@admin') {
+    setEnviando(true);
+    try {
+      const correo = usuarioNormalizado === 'admin@elmirador'
+        ? 'admin@elmirador.com'
+        : usuarioNormalizado;
+      const perfil = await iniciarSesionApi({ correo, clave });
       setError('');
-      onSubmit({ tipo: 'admin' });
-      return;
+      onSubmit({ tipo: perfil.esAdmin ? 'admin' : 'cliente', ...perfil });
+    } catch (apiError) {
+      setError(apiError.message);
+    } finally {
+      setEnviando(false);
     }
-
-    if (usuarioNormalizado === 'cliente@elmirador.com' && clave === 'cliente123') {
-      setError('');
-      onSubmit({ tipo: 'cliente', ...clienteDemo });
-      return;
-    }
-
-    const clienteRegistrado = clientesRegistrados.find((cliente) => (
-      cliente.correo.toLocaleLowerCase() === usuarioNormalizado
-      && cliente.clave === clave
-    ));
-    if (clienteRegistrado) {
-      const datosCliente = { ...clienteRegistrado };
-      delete datosCliente.clave;
-      setError('');
-      onSubmit({ tipo: 'cliente', ...datosCliente });
-      return;
-    }
-
-    setError('Usuario o contraseña incorrectos.');
   }
 
-  function registrarCliente(event) {
+  async function registrarCliente(event) {
     event.preventDefault();
     const correoNormalizado = correo.trim().toLocaleLowerCase();
 
@@ -68,26 +48,22 @@ export default function Login({ onClose, onSubmit, onRegister, clientesRegistrad
       setError('Debes aceptar los términos y condiciones para continuar.');
       return;
     }
-    if (
-      correoNormalizado === 'cliente@elmirador.com'
-      || correoNormalizado === 'admin@elmirador'
-      || clientesRegistrados.some((cliente) => cliente.correo.toLocaleLowerCase() === correoNormalizado)
-    ) {
-      setError('Ya existe una cuenta con ese correo electrónico.');
-      return;
+    setEnviando(true);
+    try {
+      const perfil = await registrarClienteApi({
+        nombre: nombre.trim(),
+        dni: dni.trim(),
+        telefono: telefono.trim(),
+        correo: correoNormalizado,
+        clave,
+      });
+      setError('');
+      onRegister(perfil);
+    } catch (apiError) {
+      setError(apiError.message);
+    } finally {
+      setEnviando(false);
     }
-
-    setError('');
-    onRegister({
-      id: `${Date.now()}`,
-      nombre: nombre.trim(),
-      dni: dni.trim(),
-      telefono: telefono.trim(),
-      correo: correoNormalizado,
-      clave,
-      tarjetas: [],
-      preferencias: { correo: true, novedades: false },
-    });
   }
 
   function cambiarVista(nuevaVista) {
@@ -146,7 +122,9 @@ export default function Login({ onClose, onSubmit, onRegister, clientesRegistrad
                   required
                 />
                 {error && <p className="login__error" role="alert">{error}</p>}
-                <button className="login__submit" type="submit">INGRESAR</button>
+                <button className="login__submit" type="submit" disabled={enviando}>
+                  {enviando ? 'CONECTANDO…' : 'INGRESAR'}
+                </button>
               </form>
               <button className="login__cambiar-vista" type="button" onClick={() => cambiarVista('registro')}>
                 ¿Aún no tienes cuenta? <strong>Regístrate</strong>
@@ -193,7 +171,9 @@ export default function Login({ onClose, onSubmit, onRegister, clientesRegistrad
                   <span>Acepto los términos y condiciones y la política de privacidad.</span>
                 </label>
                 {error && <p className="login__error" role="alert">{error}</p>}
-                <button className="login__submit" type="submit">CREAR CUENTA</button>
+                <button className="login__submit" type="submit" disabled={enviando}>
+                  {enviando ? 'GUARDANDO…' : 'CREAR CUENTA'}
+                </button>
               </form>
               <button className="login__cambiar-vista" type="button" onClick={() => cambiarVista('login')}>
                 ¿Ya tienes una cuenta? <strong>Ingresar</strong>

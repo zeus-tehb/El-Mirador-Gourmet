@@ -1,17 +1,28 @@
 import { Icon, Metric, PageHeading } from './AdminComun';
 
-export default function AdminReservas({ reservations, total, currentFilter, setFilter, search, setSearch, space, setSpace, expanded, setExpanded, updateReservation, exportReservations, openModal, notify, primaryButton }) {
-  const filters = [['Todas', total], ['Confirmadas', 2], ['Pendientes', 1], ['Canceladas', 1]];
+export default function AdminReservas({ reservations, allReservations, currentFilter, setFilter, search, setSearch, date, setDate, counts, space, setSpace, expanded, setExpanded, updateReservation, exportReservations, openModal, notify, primaryButton }) {
+  const dayReservations = allReservations.filter((reservation) => reservation.fecha === date);
+  const nextReservation = dayReservations
+    .filter((reservation) => reservation.status !== 'Cancelada')
+    .sort((first, second) => first.time.localeCompare(second.time))[0];
+  const filters = [['Todas', counts.Todas], ['Confirmadas', counts.Confirmadas], ['Pendientes', counts.Pendientes], ['Canceladas', counts.Canceladas]];
+
+  function changeReservation(id, changes, message) {
+    updateReservation(id, changes)
+      .then(() => notify(message))
+      .catch((error) => notify(error.message));
+  }
+
   return <div className="admin-content">
-    <PageHeading title="Gestión de reservas" subtitle="Revisa y administra las reservas programadas para hoy." action={primaryButton('Nueva reserva', openModal)} />
+    <PageHeading title="Gestión de reservas" subtitle="Revisa y administra las reservas guardadas en el sistema." action={primaryButton('Nueva reserva', openModal)} />
     <div className="admin-metrics admin-metrics--reservations">
-      <Metric label="RESERVAS DE HOY" value="12" note="↑ 3 vs. domingo anterior" />
-      <Metric label="COMENSALES" value="38" note={<>Capacidad ocupada: <b className="admin-teal">72%</b></>} />
-      <Metric label="POR CONFIRMAR" value={reservations.filter((item) => item.status === 'Pendiente').length} note="Requieren atención" />
-      <Metric label="PRÓXIMA RESERVA" value="14:30" note="Mesa 01 · 2 personas" />
+      <Metric label="RESERVAS DE LA FECHA" value={dayReservations.length} note={date || 'Selecciona una fecha'} />
+      <Metric label="COMENSALES" value={dayReservations.reduce((sum, item) => sum + Number(item.people), 0)} note="Según reservas registradas" />
+      <Metric label="POR CONFIRMAR" value={dayReservations.filter((item) => item.status === 'Pendiente').length} note="Requieren atención" />
+      <Metric label="PRÓXIMA RESERVA" value={nextReservation?.time || '—'} note={nextReservation ? `Mesa ${nextReservation.table} · ${nextReservation.people} personas` : 'Sin reservas para esta fecha'} />
     </div>
     <div className="admin-reservation-tools">
-      <label className="admin-select"><Icon name="calendar" /><select aria-label="Fecha"><option>Hoy, 30 OCT 2026</option><option>Mañana, 31 OCT 2026</option></select></label>
+      <label className="admin-select"><Icon name="calendar" /><input type="date" aria-label="Fecha" value={date} onChange={(event) => setDate(event.target.value)} /></label>
       <label className="admin-select"><Icon name="table" /><select value={space} onChange={(event) => setSpace(event.target.value)} aria-label="Espacio"><option>Todos los espacios</option><option>Salón principal</option><option>Terraza</option><option>Zona privada</option></select></label>
       <label className="admin-search"><Icon name="search" /><input value={search} onChange={(event) => setSearch(event.target.value)} placeholder="Buscar cliente, DNI o mesa..." /></label>
       <button className="admin-button" type="button" onClick={exportReservations}><Icon name="download" /> Exportar</button>
@@ -28,13 +39,14 @@ export default function AdminReservas({ reservations, total, currentFilter, setF
           <div className="admin-reservation-details">
             <div><span className="admin-eyebrow">OBSERVACIONES</span><p>{item.notes}</p></div>
             <div><span className="admin-eyebrow">PLATOS RESERVADOS</span><p>{item.dishes.length ? item.dishes.map((dish) => <span key={dish}>{dish}<br /></span>) : 'Sin selección anticipada'}</p></div>
-            <div><span className="admin-eyebrow">PAGO</span><b className={`admin-payment${item.payment === 'Pagado' ? ' is-paid' : ''}`}>{item.payment}</b></div>
+            <div><span className="admin-eyebrow">PAGO</span><b className={`admin-payment${item.payment === 'Pagado' ? ' is-paid' : ''}`}>{item.payment}</b><p>S/ {Number(item.amount_due || 0).toFixed(2)} de S/ {Number(item.total_amount || 0).toFixed(2)} · {item.payment_plan === 'adelanto' ? '50% de adelanto' : 'pago total'}</p>{item.payment_reference && <p>Número de operación: {item.payment_reference}</p>}</div>
           </div>
           {expanded === item.id && <div className="admin-expanded-details"><span>Contacto: {item.phone} · {item.email}</span><span>Identificación: DNI {item.dni}</span></div>}
           <div className="admin-reservation-card__footer"><button className="admin-detail-toggle" type="button" onClick={() => setExpanded(expanded === item.id ? '' : item.id)}>{expanded === item.id ? 'Ocultar detalle' : 'Ver detalle completo'}⌄</button><div>
-            {item.status === 'Cancelada' ? <button className="admin-button" type="button" onClick={() => { updateReservation(item.id, { status: 'Pendiente' }); notify('Reserva restaurada.'); }}>Restaurar reserva</button> : <>
-              {item.status === 'Pendiente' && <button className="admin-button admin-button--primary" type="button" onClick={() => { updateReservation(item.id, { status: 'Confirmada' }); notify('Reserva confirmada.'); }}>Confirmar reserva</button>}
-              <button className="admin-button" type="button" onClick={() => { updateReservation(item.id, { status: 'Cancelada' }); notify('Reserva cancelada.'); }}>Cancelar</button>
+            {item.status === 'Cancelada' ? <button className="admin-button" type="button" onClick={() => changeReservation(item.id, { status: 'Pendiente' }, 'Reserva restaurada.')}>Restaurar reserva</button> : <>
+              {item.status === 'Pendiente' && <button className="admin-button admin-button--primary" type="button" onClick={() => changeReservation(item.id, { status: 'Confirmada' }, 'Reserva confirmada.')}>Confirmar reserva</button>}
+              {item.payment === 'Pendiente' && <button className="admin-button" type="button" onClick={() => changeReservation(item.id, { payment: 'Pagado' }, 'Pago registrado como recibido.')}>Registrar pago</button>}
+              <button className="admin-button" type="button" onClick={() => changeReservation(item.id, { status: 'Cancelada' }, 'Reserva cancelada.')}>Cancelar</button>
             </>}
           </div></div>
         </div>

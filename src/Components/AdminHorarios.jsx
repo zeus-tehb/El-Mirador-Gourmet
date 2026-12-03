@@ -1,13 +1,12 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import {
   createDefaultBusinessHours,
   formatBusinessTime,
   bookingEnvironments,
   partySizeTiers,
-  readBusinessHours,
-  saveBusinessHours,
   weekdayNames,
 } from '../businessHours';
+import { guardarConfiguracionAdminApi, obtenerConfiguracionApi } from './ApiAdmin';
 import { PageHeading } from './AdminComun';
 
 const hoy = new Date();
@@ -18,7 +17,9 @@ function horaValida(day) {
 }
 
 export default function AdminHorarios({ notify }) {
-  const [settings, setSettings] = useState(readBusinessHours);
+  const [settings, setSettings] = useState(createDefaultBusinessHours);
+  const [cargando, setCargando] = useState(true);
+  const [guardando, setGuardando] = useState(false);
   const [fecha, setFecha] = useState('');
   const [tipo, setTipo] = useState('horario');
   const [motivo, setMotivo] = useState('');
@@ -29,17 +30,37 @@ export default function AdminHorarios({ notify }) {
   });
   const [error, setError] = useState('');
 
-  function guardar(nextSettings, successMessage) {
+  useEffect(() => {
+    let active = true;
+    obtenerConfiguracionApi()
+      .then((configuration) => {
+        if (active) setSettings(configuration);
+      })
+      .catch((apiError) => {
+        if (active) setError(apiError.message);
+      })
+      .finally(() => {
+        if (active) setCargando(false);
+      });
+
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  async function guardar(nextSettings, successMessage) {
+    setGuardando(true);
     try {
-      saveBusinessHours(nextSettings);
-      setSettings(nextSettings);
+      const saved = await guardarConfiguracionAdminApi(nextSettings);
+      setSettings(saved);
       setError('');
       notify(successMessage);
       return true;
     } catch (saveError) {
-      console.error('No se pudo guardar la configuración de horarios.', saveError);
-      setError('No se pudo guardar. Revisa el almacenamiento del navegador e inténtalo otra vez.');
+      setError(saveError.message);
       return false;
+    } finally {
+      setGuardando(false);
     }
   }
 
@@ -65,7 +86,7 @@ export default function AdminHorarios({ notify }) {
     }));
   }
 
-  function guardarTarifas(event) {
+  async function guardarTarifas(event) {
     event.preventDefault();
     const invalidPrice = bookingEnvironments.some((environment) => (
       settings.pricing[environment].some((price) => !Number.isFinite(Number(price)) || Number(price) < 0)
@@ -74,13 +95,13 @@ export default function AdminHorarios({ notify }) {
       setError('Las tarifas deben ser números iguales o mayores a cero.');
       return;
     }
-    guardar(
-      { ...readBusinessHours(), pricing: settings.pricing },
+    await guardar(
+      { ...settings, pricing: settings.pricing },
       'Tarifas de reserva actualizadas.',
     );
   }
 
-  function guardarHorarioSemanal(event) {
+  async function guardarHorarioSemanal(event) {
     event.preventDefault();
     const invalidDay = weekdayNames.find((_, day) => (
       settings.weekly[day].enabled && !horaValida(settings.weekly[day])
@@ -89,13 +110,13 @@ export default function AdminHorarios({ notify }) {
       setError(`En ${invalidDay}, la última reserva debe ser posterior a la apertura y anterior al cierre.`);
       return;
     }
-    guardar(
-      { ...readBusinessHours(), weekly: settings.weekly },
+    await guardar(
+      { ...settings, weekly: settings.weekly },
       'Horarios habituales actualizados.',
     );
   }
 
-  function agregarExcepcion(event) {
+  async function agregarExcepcion(event) {
     event.preventDefault();
     if (!fecha) {
       setError('Selecciona la fecha especial.');
@@ -117,8 +138,8 @@ export default function AdminHorarios({ notify }) {
     const exception = tipo === 'cerrado'
       ? { date: fecha, closed: true, reason: motivo.trim() }
       : { date: fecha, closed: false, reason: motivo.trim(), ...horarioEspecial };
-    const saved = guardar(
-      { ...readBusinessHours(), exceptions: [...settings.exceptions, exception].sort((a, b) => a.date.localeCompare(b.date)) },
+    const saved = await guardar(
+      { ...settings, exceptions: [...settings.exceptions, exception].sort((a, b) => a.date.localeCompare(b.date)) },
       tipo === 'cerrado' ? 'Cierre especial agregado.' : 'Horario especial agregado.',
     );
     if (saved) {
@@ -127,18 +148,22 @@ export default function AdminHorarios({ notify }) {
     }
   }
 
-  function eliminarExcepcion(date) {
-    guardar(
-      { ...readBusinessHours(), exceptions: settings.exceptions.filter((exception) => exception.date !== date) },
+  async function eliminarExcepcion(date) {
+    await guardar(
+      { ...settings, exceptions: settings.exceptions.filter((exception) => exception.date !== date) },
       'Excepción eliminada.',
     );
   }
 
-  function restablecerHorarios() {
-    guardar(
-      { ...readBusinessHours(), weekly: createDefaultBusinessHours().weekly },
+  async function restablecerHorarios() {
+    await guardar(
+      { ...settings, weekly: createDefaultBusinessHours().weekly },
       'Se restablecieron los horarios habituales.',
     );
+  }
+
+  if (cargando) {
+    return <div className="admin-content admin-hours"><p className="admin-hours__help">Cargando configuración guardada…</p></div>;
   }
 
   return (
@@ -152,7 +177,7 @@ export default function AdminHorarios({ notify }) {
       <form className="admin-card admin-hours__weekly" onSubmit={guardarHorarioSemanal}>
         <div className="admin-card-heading">
           <div><span className="admin-eyebrow">HORARIO HABITUAL</span><h2>Atención por día</h2></div>
-          <button className="admin-button" type="button" onClick={restablecerHorarios}>Restablecer horarios iniciales</button>
+          <button className="admin-button" type="button" onClick={restablecerHorarios} disabled={guardando}>Restablecer horarios iniciales</button>
         </div>
         <p className="admin-hours__help">La última reserva debe ser antes del cierre. Los clientes solo verán horarios disponibles hasta esa hora.</p>
         <div className="admin-hours__days">
@@ -188,7 +213,7 @@ export default function AdminHorarios({ notify }) {
             );
           })}
         </div>
-        <div className="admin-hours__actions"><button className="admin-button admin-button--primary" type="submit">Guardar horario habitual</button></div>
+        <div className="admin-hours__actions"><button className="admin-button admin-button--primary" type="submit" disabled={guardando}>{guardando ? 'Guardando…' : 'Guardar horario habitual'}</button></div>
       </form>
 
       <form className="admin-card admin-hours__pricing" onSubmit={guardarTarifas}>
@@ -224,7 +249,7 @@ export default function AdminHorarios({ notify }) {
             </div>
           ))}
         </div>
-        <div className="admin-hours__actions"><button className="admin-button admin-button--primary" type="submit">Guardar tarifas</button></div>
+        <div className="admin-hours__actions"><button className="admin-button admin-button--primary" type="submit" disabled={guardando}>{guardando ? 'Guardando…' : 'Guardar tarifas'}</button></div>
       </form>
 
       <section className="admin-card admin-hours__exceptions">
@@ -254,7 +279,7 @@ export default function AdminHorarios({ notify }) {
           {tipo === 'horario' && <label className="admin-hours__reason">Motivo o detalle (opcional)
             <input value={motivo} onChange={(event) => setMotivo(event.target.value)} placeholder="Ej. Horario por feriado" />
           </label>}
-          <div className="admin-hours__actions"><button className="admin-button admin-button--primary" type="submit">Agregar fecha especial</button></div>
+          <div className="admin-hours__actions"><button className="admin-button admin-button--primary" type="submit" disabled={guardando}>{guardando ? 'Guardando…' : 'Agregar fecha especial'}</button></div>
         </form>
 
         <div className="admin-hours__exception-list">

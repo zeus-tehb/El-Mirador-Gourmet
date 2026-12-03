@@ -1,6 +1,5 @@
 import { useEffect, useState } from 'react';
-
-export const BUSINESS_HOURS_STORAGE_KEY = 'el-mirador-business-hours';
+import { obtenerConfiguracionApi } from './Components/ApiAdmin';
 
 export const weekdayNames = [
   'Domingo',
@@ -59,48 +58,36 @@ export function createDefaultBusinessHours() {
   };
 }
 
-export function readBusinessHours() {
-  const defaults = createDefaultBusinessHours();
-  const saved = window.localStorage.getItem(BUSINESS_HOURS_STORAGE_KEY);
-  if (!saved) return defaults;
-
-  try {
-    const parsed = JSON.parse(saved);
-    return {
-      weekly: { ...defaults.weekly, ...(parsed.weekly || {}) },
-      exceptions: Array.isArray(parsed.exceptions) ? parsed.exceptions : [],
-      pricing: Object.fromEntries(bookingEnvironments.map((environment) => [
-        environment,
-        Array.isArray(parsed.pricing?.[environment]) && parsed.pricing[environment].length === partySizeTiers.length
-          ? parsed.pricing[environment]
-          : defaults.pricing[environment],
-      ])),
-    };
-  } catch (error) {
-    console.error('No se pudo leer la configuración de horarios guardada.', error);
-    return defaults;
-  }
-}
-
-export function saveBusinessHours(settings) {
-  window.localStorage.setItem(BUSINESS_HOURS_STORAGE_KEY, JSON.stringify(settings));
-}
-
 export function useBusinessHours() {
-  const [settings, setSettings] = useState(readBusinessHours);
+  const [settings, setSettings] = useState(createDefaultBusinessHours);
+  const [error, setError] = useState('');
+  const [loading, setLoading] = useState(true);
 
   useEffect(() => {
-    function syncSettings(event) {
-      if (!event.key || event.key === BUSINESS_HOURS_STORAGE_KEY) {
-        setSettings(readBusinessHours());
-      }
-    }
+    let active = true;
+    obtenerConfiguracionApi()
+      .then((configuration) => {
+        if (active) {
+          setSettings(configuration);
+          setError('');
+        }
+      })
+      .catch((apiError) => {
+        if (active) {
+          console.error('No se pudo cargar la configuración del restaurante.', apiError);
+          setError(apiError.message);
+        }
+      })
+      .finally(() => {
+        if (active) setLoading(false);
+      });
 
-    window.addEventListener('storage', syncSettings);
-    return () => window.removeEventListener('storage', syncSettings);
+    return () => {
+      active = false;
+    };
   }, []);
 
-  return settings;
+  return { ...settings, error, loading };
 }
 
 export function getScheduleForDate(date, settings) {
@@ -130,7 +117,24 @@ export function getEnvironmentPrice(pricing, environment, people) {
   return Number(prices[tierIndex]);
 }
 
-export function getReservationSlots(schedule) {
+export function getLastReservationTime(schedule) {
+  if (!schedule?.lastReservation) return '';
+
+  const toMinutes = (time) => {
+    const [hours, minutes] = time.split(':').map(Number);
+    return hours * 60 + minutes;
+  };
+  const lastReservation = toMinutes(schedule.lastReservation);
+  const latestBeforeClosing = schedule.closing
+    ? toMinutes(schedule.closing) - 120
+    : lastReservation;
+  const latest = Math.min(lastReservation, latestBeforeClosing);
+  if (latest < toMinutes(schedule.opening)) return '';
+
+  return `${String(Math.floor(latest / 60)).padStart(2, '0')}:${String(latest % 60).padStart(2, '0')}`;
+}
+
+export function getReservationSlots(schedule, date) {
   if (!schedule?.enabled || !schedule.opening || !schedule.lastReservation) return [];
 
   const toMinutes = (time) => {
@@ -138,7 +142,7 @@ export function getReservationSlots(schedule) {
     return hours * 60 + minutes;
   };
   const start = toMinutes(schedule.opening);
-  const end = toMinutes(schedule.lastReservation);
+  const end = toMinutes(getLastReservationTime(schedule));
   if (end < start) return [];
 
   const formatTime = (minutes) => {
@@ -149,9 +153,17 @@ export function getReservationSlots(schedule) {
     return `${hour12}:${String(minute).padStart(2, '0')} ${period}`;
   };
 
-  return Array.from({ length: Math.floor((end - start) / 30) + 1 }, (_, index) => (
+  const slots = Array.from({ length: Math.floor((end - start) / 30) + 1 }, (_, index) => (
     formatTime(start + index * 30)
   ));
+  if (!date) return slots;
+
+  const now = new Date();
+  const today = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
+  if (date !== today) return slots;
+
+  const currentMinutes = now.getHours() * 60 + now.getMinutes();
+  return slots.filter((_, index) => start + index * 30 > currentMinutes);
 }
 
 export function formatBusinessTime(time) {

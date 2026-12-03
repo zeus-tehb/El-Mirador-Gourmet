@@ -16,10 +16,16 @@ export function Icon({ name, size = 17 }) {
 }
 
 export function PageHeading({ title, subtitle, action }) {
+  const today = new Date().toLocaleDateString('es-PE', {
+    weekday: 'long',
+    day: 'numeric',
+    month: 'long',
+  }).toLocaleUpperCase('es-PE');
+
   return (
     <div className="admin-page-heading">
       <div>
-        <p className="admin-eyebrow">VIERNES, 30 DE OCTUBRE</p>
+        <p className="admin-eyebrow">{today}</p>
         <h1>{title}</h1>
         {subtitle && <p className="admin-subtitle">{subtitle}</p>}
       </div>

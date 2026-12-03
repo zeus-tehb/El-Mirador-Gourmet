@@ -1,11 +1,16 @@
-import { formatBusinessTime, useBusinessHours, weekdayNames } from '../businessHours';
+import {
+  formatBusinessTime,
+  getLastReservationTime,
+  useBusinessHours,
+  weekdayNames,
+} from '../businessHours';
 
 function describirHorario(schedule) {
   if (!schedule.enabled) {
     return `Cerrado${schedule.closedReason ? `: ${schedule.closedReason}.` : '.'}`;
   }
 
-  return `${formatBusinessTime(schedule.opening)} a ${formatBusinessTime(schedule.closing)} (última reserva ${formatBusinessTime(schedule.lastReservation)}).`;
+  return `${formatBusinessTime(schedule.opening)} a ${formatBusinessTime(schedule.closing)} (último horario disponible para reservar ${formatBusinessTime(getLastReservationTime(schedule))}).`;
 }
 
 function agruparHorarios(weekly) {

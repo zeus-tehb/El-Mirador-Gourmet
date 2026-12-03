@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
-import { reservationsInitial } from '../AdminData';
+import { listarReservasApi } from './ApiReservas';
+import { agregarTarjetaApi, eliminarTarjetaApi } from './ApiTarjetas';
 
 const secciones = [
   { id: 'datos', etiqueta: 'Datos personales', icono: '♙' },
@@ -19,12 +20,22 @@ function DatosPersonales({ cliente, onUpdate }) {
   const [editando, setEditando] = useState(false);
   const [datos, setDatos] = useState(cliente);
   const [guardado, setGuardado] = useState(false);
+  const [error, setError] = useState('');
+  const [guardando, setGuardando] = useState(false);
 
-  function guardarDatos(event) {
+  async function guardarDatos(event) {
     event.preventDefault();
-    onUpdate(datos);
-    setEditando(false);
-    setGuardado(true);
+    setGuardando(true);
+    try {
+      await onUpdate(datos);
+      setEditando(false);
+      setGuardado(true);
+      setError('');
+    } catch (apiError) {
+      setError(apiError.message);
+    } finally {
+      setGuardando(false);
+    }
   }
 
   return (
@@ -67,10 +78,13 @@ function DatosPersonales({ cliente, onUpdate }) {
             />
           </label>
           <div className="cuenta-acciones">
+            {error && <p className="cuenta-error" role="alert">{error}</p>}
             <button className="cuenta-boton cuenta-boton--secundario" type="button" onClick={() => setEditando(false)}>
               Cancelar
             </button>
-            <button className="cuenta-boton" type="submit">Guardar datos</button>
+            <button className="cuenta-boton" type="submit" disabled={guardando}>
+              {guardando ? 'Guardando…' : 'Guardar datos'}
+            </button>
           </div>
         </form>
       ) : (
@@ -98,8 +112,9 @@ function MetodosPago({ cliente, onUpdate }) {
   const [titular, setTitular] = useState('');
   const [vencimiento, setVencimiento] = useState('');
   const [error, setError] = useState('');
+  const [guardando, setGuardando] = useState(false);
 
-  function agregarTarjeta(event) {
+  async function agregarTarjeta(event) {
     event.preventDefault();
     const digitos = numero.replace(/\D/g, '');
     if (digitos.length < 12 || digitos.length > 19) {
@@ -107,33 +122,42 @@ function MetodosPago({ cliente, onUpdate }) {
       return;
     }
 
-    const tarjetas = cliente.tarjetas || [];
-    onUpdate({
-      ...cliente,
-      tarjetas: [...tarjetas, {
-        id: `${Date.now()}`,
-        titular: titular.trim(),
-        ultimosDigitos: digitos.slice(-4),
-        vencimiento,
-      }],
-    });
-    setNumero('');
-    setTitular('');
-    setVencimiento('');
-    setError('');
+    setGuardando(true);
+    try {
+      const tarjeta = await agregarTarjetaApi({ numero, titular, vencimiento });
+      await onUpdate({
+        ...cliente,
+        tarjetas: [...(cliente.tarjetas || []), tarjeta],
+      });
+      setNumero('');
+      setTitular('');
+      setVencimiento('');
+      setError('');
+    } catch (apiError) {
+      setError(apiError.message);
+    } finally {
+      setGuardando(false);
+    }
   }
 
-  function eliminarTarjeta(id) {
-    onUpdate({
-      ...cliente,
-      tarjetas: cliente.tarjetas.filter((tarjeta) => tarjeta.id !== id),
-    });
+  async function eliminarTarjeta(id) {
+    try {
+      await eliminarTarjetaApi(id);
+      await onUpdate({
+        ...cliente,
+        tarjetas: cliente.tarjetas.filter((tarjeta) => tarjeta.id !== id),
+      });
+      setError('');
+    } catch (apiError) {
+      setError(apiError.message);
+    }
   }
 
   return (
     <div className="cuenta-pagos">
       <section className="cuenta-tarjeta">
         <h2>Tarjetas guardadas</h2>
+        {error && <p className="cuenta-error" role="alert">{error}</p>}
         {cliente.tarjetas?.length ? (
           <ul className="cuenta-tarjetas-lista">
             {cliente.tarjetas.map((tarjeta) => (
@@ -152,7 +176,7 @@ function MetodosPago({ cliente, onUpdate }) {
       </section>
       <section className="cuenta-tarjeta">
         <h2>Agregar nueva tarjeta</h2>
-        <p className="cuenta-nota">Demo: no se realizan cobros. Solo se conserva el nombre, vencimiento y los últimos cuatro dígitos.</p>
+        <p className="cuenta-nota">Por seguridad, solo guardamos el nombre, la marca, el vencimiento y los últimos cuatro dígitos. No almacenamos el número completo ni el código de seguridad.</p>
         <form className="cuenta-formulario cuenta-formulario--tarjeta" onSubmit={agregarTarjeta}>
           <label>
             Número de tarjeta
@@ -186,8 +210,9 @@ function MetodosPago({ cliente, onUpdate }) {
               required
             />
           </label>
-          {error && <p className="cuenta-error" role="alert">{error}</p>}
-          <button className="cuenta-boton" type="submit">Guardar tarjeta</button>
+          <button className="cuenta-boton" type="submit" disabled={guardando}>
+            {guardando ? 'Guardando…' : 'Guardar tarjeta'}
+          </button>
         </form>
       </section>
     </div>
@@ -196,9 +221,29 @@ function MetodosPago({ cliente, onUpdate }) {
 
 function HistorialReservas({ cliente }) {
   const [estadoFiltro, setEstadoFiltro] = useState('Todas');
-  const reservas = reservationsInitial.filter((reserva) => (
-    reserva.guest === cliente.nombre
-    && (estadoFiltro === 'Todas' || reserva.status === estadoFiltro)
+  const [reservas, setReservas] = useState([]);
+  const [cargando, setCargando] = useState(true);
+  const [error, setError] = useState('');
+
+  useEffect(() => {
+    let activa = true;
+    listarReservasApi()
+      .then((resultado) => {
+        if (activa) setReservas(resultado);
+      })
+      .catch((apiError) => {
+        if (activa) setError(apiError.message);
+      })
+      .finally(() => {
+        if (activa) setCargando(false);
+      });
+
+    return () => {
+      activa = false;
+    };
+  }, [cliente.id]);
+  const reservasFiltradas = reservas.filter((reserva) => (
+    estadoFiltro === 'Todas' || reserva.status === estadoFiltro
   ));
 
   return (
@@ -212,9 +257,11 @@ function HistorialReservas({ cliente }) {
           <option>Cancelada</option>
         </select>
       </label>
-      {reservas.length ? (
+      {cargando && <p className="cuenta-vacio">Cargando tus reservas…</p>}
+      {error && <p className="cuenta-error" role="alert">{error}</p>}
+      {!cargando && reservasFiltradas.length ? (
         <div className="cuenta-reservas-grid">
-          {reservas.map((reserva) => (
+          {reservasFiltradas.map((reserva) => (
             <article className="cuenta-tarjeta cuenta-reserva" key={reserva.id}>
               <h2>Reserva #{reserva.id.replace('RSV-', '')}</h2>
               <p>{reserva.space} · Mesa {reserva.table}</p>
@@ -225,27 +272,34 @@ function HistorialReservas({ cliente }) {
             </article>
           ))}
         </div>
-      ) : (
+      ) : !cargando && !error ? (
         <p className="cuenta-vacio">No hay reservas para mostrar con este estado.</p>
-      )}
+      ) : null}
     </section>
   );
 }
 
 function Configuracion({ cliente, onUpdate }) {
   const preferencias = cliente.preferencias || { correo: true, novedades: false };
+  const [error, setError] = useState('');
 
-  function cambiarPreferencia(nombre, valor) {
-    onUpdate({
-      ...cliente,
-      preferencias: { ...preferencias, [nombre]: valor },
-    });
+  async function cambiarPreferencia(nombre, valor) {
+    try {
+      await onUpdate({
+        ...cliente,
+        preferencias: { ...preferencias, [nombre]: valor },
+      });
+      setError('');
+    } catch (apiError) {
+      setError(apiError.message);
+    }
   }
 
   return (
     <section className="cuenta-tarjeta cuenta-configuracion">
       <h2>Preferencias de cuenta</h2>
       <p className="cuenta-nota">Administra cómo quieres recibir información de El Mirador Gourmet.</p>
+      {error && <p className="cuenta-error" role="alert">{error}</p>}
       <label className="cuenta-preferencia">
         <span><strong>Notificaciones de reservas</strong><small>Recibir actualizaciones sobre tus reservas por correo.</small></span>
         <input

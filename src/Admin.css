@@ -1099,10 +1099,6 @@
   padding: 16px 3px;
 }
 
-.admin-floor-zone--terrace .admin-table:last-child {
-  grid-column: 1 / -1;
-}
-
 .admin-table {
   width: 70px;
   height: 70px;
@@ -1390,6 +1386,29 @@
   color: #30211c;
   font-size: 8px;
   font-weight: 500;
+}
+
+.admin-client-actions {
+  display: flex;
+  gap: 6px;
+}
+
+.admin-client-actions button {
+  padding: 5px 8px;
+  border: 1px solid var(--admin-line);
+  border-radius: 5px;
+  background: #fff;
+  color: #5b4b44;
+  cursor: pointer;
+  font-size: 8px;
+}
+
+.admin-client-actions button:last-child {
+  color: #a94442;
+}
+
+.admin-client-actions button:hover {
+  background: #f3efeb;
 }
 
 .admin-level {
@@ -1704,7 +1723,8 @@
   font-size: 9px;
 }
 
-.admin-modal form input {
+.admin-modal form input,
+.admin-modal form select {
   min-height: 35px;
   padding: 7px 9px;
   border: 1px solid var(--admin-line);
@@ -1713,6 +1733,75 @@
   background: #fff;
   color: #33251f;
   font-size: 10px;
+}
+
+.admin-modal__table-zones {
+  display: grid;
+  gap: 10px;
+}
+
+.admin-modal__table-zone {
+  min-width: 0;
+  margin: 0;
+  padding: 9px;
+  border: 1px solid var(--admin-line);
+  border-radius: 6px;
+}
+
+.admin-modal__table-zone legend {
+  padding: 0 5px;
+  color: #6f6058;
+  font-size: 10px;
+  font-weight: 600;
+}
+
+.admin-modal__table-options {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 7px;
+}
+
+.admin-modal form label.admin-modal__table-option {
+  position: relative;
+  display: block;
+  cursor: pointer;
+}
+
+.admin-modal__table-option input {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  opacity: 0;
+}
+
+.admin-modal__table-option span {
+  min-width: 76px;
+  display: grid;
+  gap: 3px;
+  padding: 7px 9px;
+  border: 1px solid var(--admin-line);
+  border-radius: 5px;
+  background: #fff;
+  color: #33251f;
+  font-size: 10px;
+  text-align: center;
+}
+
+.admin-modal__table-option small,
+.admin-modal__no-tables {
+  color: #9c8d85;
+  font-size: 8px;
+}
+
+.admin-modal__table-option input:checked + span {
+  border-color: #5b4b44;
+  background: #f2ece7;
+  box-shadow: 0 0 0 1px #5b4b44;
+}
+
+.admin-modal__table-option input:focus-visible + span {
+  outline: 2px solid #9e8170;
+  outline-offset: 2px;
 }
 
 .admin-modal__actions {
@@ -2201,6 +2290,10 @@
 
   .admin-floor-zone--terrace .admin-floor-zone__tables {
     grid-template-columns: repeat(2, 1fr);
+  }
+
+  .admin-floor-zone--terrace .admin-table:last-child {
+    grid-column: auto;
   }
 
   .admin-table-summary {
